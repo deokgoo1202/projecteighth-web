@@ -1,0 +1,70 @@
+/* 검은 바탕 · 스크롤 없음 · 캔버스는 index.html 의 fit() 이 16:9 로 맞춘다 */
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0e0d12; color: #efe3cc; font-family: "Gowun Batang", "Malgun Gothic", serif; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+/* 웹 판 #app — 위에서 10px · 너비 최대 1120 · 양옆 16 · 무대 아래 키 안내 */
+#app { max-width: 1120px; margin: 0 auto; padding: 10px 16px; box-sizing: border-box; line-height: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+#stage { margin: 0 auto; background: #000; }
+/* 키 안내(웹 판 .legend · kbd) */
+.legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; color: #9f98a2; margin: 0; padding: 0; list-style: none; font-size: 15px; line-height: 1.5; }
+.legend kbd { font: inherit; color: #f3ecdd; border: 1px solid #3a3642; padding: 0 4px; }
+#stage { position: relative; }
+#unity-canvas { display: block; width: 100%; height: 100%; background: #000; outline: none; }
+#load { position: absolute; left: 50%; bottom: 12%; width: min(320px, 70vw); transform: translateX(-50%); line-height: 1.5; font-size: 14px; text-align: center; }
+#load .bar { height: 6px; margin-top: 8px; background: #2a2226; overflow: hidden; }
+/* 🔴 width · background-position 은 메인 스레드가 그려 wasm 준비 때 같이 끊긴다 → transform 만 쓴다(studio_web_build.md §4) */
+#loadfill { height: 100%; width: 100%; background: #8a1a1a; transform: translateX(-100%); will-change: transform; transition: transform .35s linear; }
+#load.err .bar { display: none; }
+#status.err { color: #ffd0c8; }
+
+html.touch .legend { display: none; } /* 키 안내는 키보드 판만 */
+html.touch #unity-canvas { touch-action: none; } /* 폰 탭이 화면 끌기 · 확대로 새지 않게 */
+
+/* ── 🔄 D-714 폰(pointer: coarse) — 가로만(세로 배치는 D-585 그대로 없다 · 세로는 아래 #turnLock 한 장). 출처 = Unity b54914f 에서 걷어 낸 D-434 엄지 호 ── */
+#sndBtn, #pauseBtn, #touch, #turnLock { display: none; }
+html.touch, html.touch body { background: #0e0d12; }
+html.touch #app { position: relative; transform: none; max-width: none; margin: 0; display: flex; align-items: center; justify-content: center; height: var(--vh, 100vh); overflow: hidden; line-height: normal; box-sizing: border-box;
+  padding: 5px max(6px, env(safe-area-inset-right, 0px)) 5px max(6px, env(safe-area-inset-left, 0px)); } /* 높이 = 보이는 높이(index.html setVh · 브라우저 아래 바를 뺀 높이) */
+html.touch #stage { flex: none; width: min(100%, calc((var(--vh, 100vh) - 10px) * 16 / 9)); min-width: min(100%, 320px); margin: 0 auto; aspect-ratio: 16 / 9; background: #000; overflow: hidden; }
+html.touch #stage, html.touch #touch { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
+html.touch #sndBtn { display: block; position: absolute; right: calc(1.2% + 42px); top: 11%; width: 34px; height: 34px; padding: 0; font: 16px/1 sans-serif; color: #f3ecdd; background: #120e14b0; border: 1px solid #f3ecdd55; border-radius: 50%; touch-action: none; z-index: 3; }
+html.touch #sndBtn.off { color: #ff8a80; } /* ♪ · ❚❚ 한 줄(❚❚ 오른쪽 · ♪ 왼쪽 42) — 세로 두 칸이면 낮은 가로(360)에서 묶음 위끝(기술)과 겹친다(D-434) */
+html.touch #pauseBtn { display: block; position: absolute; right: 1.2%; top: 11%; width: 34px; height: 34px; padding: 0; font: 13px/1 sans-serif; letter-spacing: -1px; color: #f3ecdd; background: #120e14b0; border: 1px solid #f3ecdd55; border-radius: 50%; touch-action: none; z-index: 3; }
+html.touch #touch { display: contents; }
+#stick { position: relative; width: 112px; height: 112px; border-radius: 50%; background: #1c1a225c; border: 1px solid #3a3642; touch-action: none; flex: none; box-sizing: border-box; }
+#nub { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; background: #3a3642; pointer-events: none; }
+/* D-434 행동 버튼 = 화면 오른쪽 아래 «엄지 호» — 공격(큰 원)을 축으로 구르기 = 바로 왼쪽(조금 아래) · 방어 = 왼쪽 위 대각선 · 기술 = 위 · 성수병 = 구르기 너머 왼쪽 · 상호작용 = 방어 왼쪽(평소 숨김).
+   칸 사이 ≥ 24px · 화면 끝 ≥ 56px · 무대 위에 반투명으로 겹친다. 버튼마다 자리 = --x · --y 한 줄(공격 원 가운데에서 · px × --k). 정본 = Studio 입력(PlayerInput) §1-1 */
+#btns { --k: var(--bk, 1); --edge: 56px; --A: calc(80px * var(--k)); --s: calc(64px * var(--k)); --f: calc(54px * var(--k)); --uw: calc(80px * var(--k)); --uh: calc(32px * var(--k)); --fs: calc(12px * var(--k)); --fsA: calc(15px * var(--k)); --fsF: calc(11px * var(--k));
+  --ax: calc(216px * var(--k)); --ay: calc(130px * var(--k)); /* 공격 가운데 ← 묶음 왼쪽 위 테(묶음 258 × 189) */
+  position: relative; flex: none; width: calc(258px * var(--k)); height: calc(189px * var(--k)); pointer-events: none; } /* 🔴 빈 곳은 무대 누름을 막지 않는다 — 칸만 받는다 */
+#btns button { --w: var(--s); --h: var(--s); position: absolute; left: calc(var(--ax) + var(--x) * var(--k) - var(--w) / 2); top: calc(var(--ay) + var(--y) * var(--k) - var(--h) / 2); width: var(--w); height: var(--h); box-sizing: border-box; margin: 0; border-radius: 50%; pointer-events: auto;
+  font: inherit; font-family: "Gowun Batang", "Malgun Gothic", serif; font-size: var(--fs); line-height: 1; white-space: nowrap; letter-spacing: -0.02em; text-shadow: 0 1px 2px #000;
+  color: #f3ecdd; background: #1c1a225c; border: 1px solid #3a3642; padding: 0; touch-action: none; } /* 🔸 D-714 바탕 66% → 36% — 칸 밑의 장판 예고(노랑 · 주황 · 검붉음)가 비쳐 보이게(리카온 띠에서 칸이 땅 · 다리를 덮었다) · 그림 · 글은 불투명 */
+#btns button[data-k="attack"] { --x: 0px; --y: 0px; --w: var(--A); --h: var(--A); font-size: var(--fsA); border: 2px solid #f3ecdd80; }
+#btns button[data-k="roll"] { --x: -94px; --y: 27px; }
+#btns button[data-k="parry"] { --x: -75px; --y: -63px; border-color: #e0be6a; color: #e0be6a; }
+#btns button[data-k="skill"] { --x: 10px; --y: -98px; }
+#btns button[data-k="drink"] { --x: -180px; --y: 30px; --w: var(--f); --h: var(--f); font-size: var(--fsF); }
+#btns button[data-k="use"] { --x: -176px; --y: -40px; --w: var(--uw); --h: var(--uh); border-radius: 999px; }
+#btns button.dim { opacity: .38; } /* 쓸 수 없다 — 빈 성수병 · 자원 모자람 */
+#btns button.off { visibility: hidden; } /* 🆕 D-714 기술 꺼짐(D-598) — 숨김 · 자리는 남는다(다른 칸이 움직이지 않게) */
+html.touch.padhide #btns, html.touch.padhide #stick { visibility: hidden; } /* 조작 장면(걷기 · 싸움)이 아니면 숨긴다(dim 512 · GameFlow.SyncTouch · 입력 §1-1) */
+html.touch.nopause #pauseBtn, html.touch.nosound #sndBtn { visibility: hidden; } /* ❚❚ = 멈출 수 없는 장면 · 메뉴(dim 1024) · ♪ = 메뉴가 열린 동안(dim 2048) */
+/* 그림 = 원 위쪽 · 글 = 그 아래(원 크기를 따른다) · 그림 = 표의 ui_btn_* 다섯 장(D-271 · D-142) */
+#btns button[data-k="parry"], #btns button[data-k="attack"], #btns button[data-k="roll"], #btns button[data-k="drink"], #btns button[data-k="skill"] { background: #1c1a225c center calc(var(--h) * .07) / calc(var(--h) * .56) no-repeat; padding-top: calc(var(--h) * .58); }
+#btns button[data-k="attack"] { background-color: #241f2866; }
+#btns button[data-k="roll"] { background-image: url(ui_btn_roll.webp); }
+#btns button[data-k="drink"] { background-image: url(ui_btn_flask.webp); }
+#btns button[data-k="skill"] { background-image: url(ui_btn_skill.webp); }
+#btns button[data-k="parry"] { background-image: url(ui_btn_parry.webp); }
+#btns button[data-k="attack"] { background-image: url(ui_btn_attack.webp); }
+#useBtn { font-size: 12px !important; white-space: nowrap; }
+#useBtn.hide { visibility: hidden; } /* 🔴 나타날 때 공격 · 방어 버튼이 손가락 밑에서 움직이지 않게 자리를 비워 둔다 */
+/* 스틱(왼쪽 아래) · 묶음(오른쪽 아래)은 화면(안전 영역) 끝에서 56px 에 놓고 무대 위에 겹친다(D-434) */
+html.touch #stick { position: absolute; left: max(56px, calc(env(safe-area-inset-left, 0px) + 8px)); bottom: max(56px, calc(env(safe-area-inset-bottom, 0px) + 8px)); width: clamp(48px, calc(var(--vh, 100vh) - 112px), 110px); height: clamp(48px, calc(var(--vh, 100vh) - 112px), 110px); }
+html.touch #btns { position: absolute; right: max(56px, calc(env(safe-area-inset-right, 0px) + 8px)); bottom: max(56px, calc(env(safe-area-inset-bottom, 0px) + 8px)); }
+/* 🆕 D-714 ③-1 세로로 들면(잠금이 안 되는 곳) — 판 · 칸 · ♪ ❚❚ 를 숨기고 한 장만. 🔴 판을 돌리지 않는다 · 캔버스는 크기를 지킨 채 숨긴다(display 를 끄면 Unity 가 0 크기로 다시 잡는다) */
+html.touch.turn #stage, html.touch.turn #stick, html.touch.turn #btns, html.touch.turn #sndBtn, html.touch.turn #pauseBtn { visibility: hidden; }
+html.touch.turn #turnLock { display: flex; position: fixed; inset: 0; z-index: 10; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: #0e0d12; color: #efe3cc; text-align: center; padding: 24px; box-sizing: border-box; }
+#turnLock img { width: min(46vw, 220px); height: auto; animation: turnTip 2.4s ease-in-out infinite; } /* 🔸 돌려 보이는 움직임 — 그림은 ComfyUI 한 장 · 기울임만 transform */
+#turnLock p { margin: 0; font-size: 20px; line-height: 1.5; letter-spacing: 0.02em; }
+@keyframes turnTip { 0%, 30% { transform: rotate(0deg); } 55%, 85% { transform: rotate(-90deg); } 100% { transform: rotate(0deg); } }
